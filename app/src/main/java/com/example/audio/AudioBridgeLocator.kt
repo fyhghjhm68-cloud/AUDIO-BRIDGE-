@@ -9,6 +9,7 @@ class AudioBridgeLocator private constructor(context: Context) {
     val outputMonitor = AudioOutputMonitor(appContext)
     val receiverEngine = ReceiverBridgeEngine()
     val senderService = SenderService(appContext)
+    val webSyncServer = LocalWebSyncServer(appContext)
 
     companion object {
         @Volatile

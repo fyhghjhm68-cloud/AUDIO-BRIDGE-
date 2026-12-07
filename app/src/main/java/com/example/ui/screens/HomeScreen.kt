@@ -26,7 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.Computer
-import androidx.compose.material.icons.filled.HelpOutline
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.SpeakerGroup
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -68,6 +68,7 @@ fun HomeScreen(
     uiState: AudioBridgeUiState,
     onOpenSender: () -> Unit,
     onOpenReceiver: () -> Unit,
+    onOpenWebSync: () -> Unit,
     onOpenDesktopGuide: () -> Unit,
     onSelectLatencyMode: (LatencyMode) -> Unit,
     onRefreshDevices: () -> Unit,
@@ -163,6 +164,21 @@ fun HomeScreen(
                             modifier = Modifier.testTag("launch_sender_button"),
                         )
                     }
+                }
+
+                item {
+                    val primaryIp = uiState.localEndpoints.firstOrNull()?.ipAddress
+                    val webUrl =
+                        if (primaryIp != null) {
+                            "http://$primaryIp:${uiState.webSyncState.port}"
+                        } else {
+                            "http://127.0.0.1:${uiState.webSyncState.port}"
+                        }
+                    WebSyncLaunchCard(
+                        webUrl = webUrl,
+                        isRunning = uiState.webSyncState.isRunning,
+                        onClick = onOpenWebSync,
+                    )
                 }
 
                 item {
@@ -423,6 +439,68 @@ private fun HeroModeLaunchCard(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun WebSyncLaunchCard(
+    webUrl: String,
+    isRunning: Boolean,
+    onClick: () -> Unit,
+) {
+    Surface(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .minimumInteractiveComponentSize()
+                .clip(RoundedCornerShape(18.dp))
+                .clickable(onClick = onClick)
+                .testTag("open_websync_button"),
+        shape = RoundedCornerShape(18.dp),
+        color = ConsoleSurface,
+        border = BorderStroke(1.dp, if (isRunning) SignalEmerald.copy(alpha = 0.55f) else ConsoleOutline),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier =
+                    Modifier
+                        .size(42.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(SignalEmerald.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Language,
+                    contentDescription = null,
+                    tint = SignalEmerald,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Universal Web Sync (PC Browser ↔ Phone Browser)",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = InkPrimary,
+                )
+                Text(
+                    text = if (isRunning) "$webUrl • Room Code & PIN" else "Start WebRTC / PeerJS browser portal",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = SignalEmerald,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                contentDescription = null,
+                tint = SignalEmerald,
+                modifier = Modifier.size(18.dp),
+            )
         }
     }
 }

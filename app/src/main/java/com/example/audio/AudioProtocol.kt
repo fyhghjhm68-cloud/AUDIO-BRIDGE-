@@ -24,6 +24,8 @@ object AudioProtocol {
     const val FLAG_AUDIO_PCM: Byte = 0x01
     const val FLAG_HEARTBEAT_PING: Byte = 0x02
     const val FLAG_HEARTBEAT_PONG: Byte = 0x03
+    const val FLAG_AUTH_REQUEST: Byte = 0x04
+    const val FLAG_AUTH_RESPONSE: Byte = 0x05
 
     data class DecodedPacket(
         val flags: Byte,
@@ -34,6 +36,49 @@ object AudioProtocol {
         val frameDurationMs: Int,
         val pcmPayload: ByteArray,
     )
+
+    fun encodeAuthRequest(
+        sequence: Int,
+        roomCode: String,
+        securityPin: String,
+    ): ByteArray {
+        val payload = "${roomCode.trim()}|${securityPin.trim()}".toByteArray(Charsets.UTF_8)
+        val packet = ByteArray(HEADER_SIZE + payload.size)
+        val buffer = ByteBuffer.wrap(packet).order(ByteOrder.BIG_ENDIAN)
+        buffer.put(MAGIC_BYTE_0)
+        buffer.put(MAGIC_BYTE_1)
+        buffer.put(PROTOCOL_VERSION)
+        buffer.put(FLAG_AUTH_REQUEST)
+        buffer.putInt(sequence)
+        buffer.putLong(System.nanoTime() / 1_000L)
+        buffer.putInt(SAMPLE_RATE)
+        buffer.put(CHANNELS.toByte())
+        buffer.put(0.toByte())
+        buffer.put(payload)
+        return packet
+    }
+
+    fun encodeAuthResponse(
+        sequence: Int,
+        accepted: Boolean,
+        message: String,
+    ): ByteArray {
+        val statusPrefix = if (accepted) "OK" else "ERR"
+        val payload = "$statusPrefix|$message".toByteArray(Charsets.UTF_8)
+        val packet = ByteArray(HEADER_SIZE + payload.size)
+        val buffer = ByteBuffer.wrap(packet).order(ByteOrder.BIG_ENDIAN)
+        buffer.put(MAGIC_BYTE_0)
+        buffer.put(MAGIC_BYTE_1)
+        buffer.put(PROTOCOL_VERSION)
+        buffer.put(FLAG_AUTH_RESPONSE)
+        buffer.putInt(sequence)
+        buffer.putLong(System.nanoTime() / 1_000L)
+        buffer.putInt(SAMPLE_RATE)
+        buffer.put(CHANNELS.toByte())
+        buffer.put(0.toByte())
+        buffer.put(payload)
+        return packet
+    }
 
     fun encodeAudioPacket(
         sequence: Int,

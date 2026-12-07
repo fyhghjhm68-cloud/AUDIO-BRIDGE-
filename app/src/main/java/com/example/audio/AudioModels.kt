@@ -99,6 +99,20 @@ enum class SenderSourceMode(val label: String, val subtitle: String) {
     ),
 }
 
+enum class PinAuthStatus {
+    UNVERIFIED,
+    VERIFYING,
+    VERIFIED,
+    REJECTED_INCORRECT_PIN,
+}
+
+data class RoomSecurityState(
+    val roomCode: String = "",
+    val securityPin: String = "",
+    val pinAuthStatus: PinAuthStatus = PinAuthStatus.UNVERIFIED,
+    val authErrorMessage: String? = null,
+)
+
 data class ReceiverBridgeState(
     val status: StreamStatus = StreamStatus.IDLE,
     val listenPort: Int = AudioProtocol.DEFAULT_STREAM_PORT,
@@ -107,10 +121,15 @@ data class ReceiverBridgeState(
     val totalBridgeLatencyMs: Int = 0,
     val bitrateKbps: Int = 0,
     val audioLevel: Float = 0f,
+    val volume: Float = 1.0f,
     val waveformSamples: List<Float> = List(32) { 0f },
     val jitterStats: JitterBufferStats = JitterBufferStats(),
     val isForegroundActive: Boolean = false,
     val isLoopbackDemoActive: Boolean = false,
+    val enteredRoomCode: String = "",
+    val enteredSecurityPin: String = "",
+    val pinAuthStatus: PinAuthStatus = PinAuthStatus.UNVERIFIED,
+    val pinErrorAlert: String? = null,
     val errorMessage: String? = null,
 )
 
@@ -126,5 +145,30 @@ data class SenderStreamState(
     val audioLevel: Float = 0f,
     val waveformSamples: List<Float> = List(32) { 0f },
     val jitterStats: JitterBufferStats = JitterBufferStats(),
+    val roomCode: String = RoomSecurityHelper.generateFourDigitCode(),
+    val securityPin: String = RoomSecurityHelper.generateFourDigitCode(),
+    val authorizedReceiverCount: Int = 0,
+    val lastAuthAlert: String? = null,
     val errorMessage: String? = null,
 )
+
+data class WebSyncServerState(
+    val isRunning: Boolean = false,
+    val port: Int = 8080,
+    val activeRoomsCount: Int = 0,
+    val errorMessage: String? = null,
+)
+
+object RoomSecurityHelper {
+    private val FOUR_DIGIT_REGEX = Regex("^\\d{4}$")
+
+    fun generateFourDigitCode(): String = (1000..9999).random().toString()
+
+    fun isValidFourDigitCode(value: String): Boolean = FOUR_DIGIT_REGEX.matches(value.trim())
+
+    fun constantTimeEquals(a: String, b: String): Boolean {
+        val bytesA = a.toByteArray(Charsets.UTF_8)
+        val bytesB = b.toByteArray(Charsets.UTF_8)
+        return java.security.MessageDigest.isEqual(bytesA, bytesB)
+    }
+}

@@ -72,6 +72,9 @@ fun SenderScreen(
     onBack: () -> Unit,
     onSelectLatencyMode: (LatencyMode) -> Unit,
     onSelectSourceMode: (SenderSourceMode) -> Unit,
+    onRegenerateRoomCode: () -> Unit,
+    onRegeneratePin: () -> Unit,
+    onUpdatePin: (String) -> Unit,
     onManualIpChange: (String) -> Unit,
     onManualPortChange: (String) -> Unit,
     onConnectToHost: (host: String, port: Int, name: String?) -> Unit,
@@ -191,6 +194,18 @@ fun SenderScreen(
                         isActive = isStreaming,
                         accentColor = WarmAmber,
                         latencyLabel = if (isStreaming) "EST. SEND LATENCY" else "TX FRAME PACING",
+                    )
+                }
+
+                item {
+                    SenderRoomPinCard(
+                        roomCode = tx.roomCode,
+                        securityPin = tx.securityPin,
+                        authorizedCount = tx.authorizedReceiverCount,
+                        lastAuthAlert = tx.lastAuthAlert,
+                        onRegenerateRoom = onRegenerateRoomCode,
+                        onRegeneratePin = onRegeneratePin,
+                        onPinChange = onUpdatePin,
                     )
                 }
 

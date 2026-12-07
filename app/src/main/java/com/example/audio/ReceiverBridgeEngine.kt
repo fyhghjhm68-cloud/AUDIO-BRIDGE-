@@ -18,6 +18,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.net.DatagramPacket
 import java.net.DatagramSocket
+import java.net.InetAddress
 import java.net.InetSocketAddress
 import kotlin.math.PI
 import kotlin.math.roundToInt
@@ -25,7 +26,8 @@ import kotlin.math.sin
 
 /**
  * Core low-latency UDP PCM receiver engine powered by [AdaptiveJitterBuffer] and
- * [AudioTrack] (`PERFORMANCE_MODE_LOW_LATENCY`).
+ * [AudioTrack] (`PERFORMANCE_MODE_LOW_LATENCY`), now including volume control and
+ * 4-digit Room Code + Security PIN verification gating.
  */
 class ReceiverBridgeEngine {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -53,9 +55,124 @@ class ReceiverBridgeEngine {
     @Volatile
     private var bytesReceivedWindow: Long = 0L
 
+    @Volatile
+    private var currentVolume: Float = 1.0f
+
+    @Volatile
+    private var authSeq: Int = 1
+
     fun updateLatencyMode(mode: LatencyMode) {
         jitterBuffer.updateMode(mode)
         _state.update { it.copy(jitterStats = jitterBuffer.snapshotStats()) }
+    }
+
+    fun setVolume(volume: Float) {
+        val clamped = volume.coerceIn(0f, 1f)
+        currentVolume = clamped
+        runCatching { audioTrack?.setVolume(clamped) }
+        _state.update { it.copy(volume = clamped) }
+    }
+
+    fun updateRoomCredentials(roomCode: String, securityPin: String) {
+        val cleanRoom = roomCode.filter { it.isDigit() }.take(4)
+        val cleanPin = securityPin.filter { it.isDigit() }.take(4)
+        _state.update {
+            it.copy(
+                enteredRoomCode = cleanRoom,
+                enteredSecurityPin = cleanPin,
+                pinErrorAlert = null,
+                pinAuthStatus =
+                    if (it.pinAuthStatus == PinAuthStatus.REJECTED_INCORRECT_PIN) {
+                        PinAuthStatus.UNVERIFIED
+                    } else {
+                        it.pinAuthStatus
+                    },
+            )
+        }
+    }
+
+    fun dismissPinAlert() {
+        _state.update { it.copy(pinErrorAlert = null) }
+    }
+
+    /**
+     * Verifies the 4-digit Room Code and 4-digit Security PIN with a remote Sender host
+     * before allowing audio frames to play. If a local Sender instance is unreachable or
+     * responds with rejection, blocks audio streaming and triggers the "Incorrect Security PIN" alert.
+     */
+    fun verifyPinWithSender(
+        senderHost: String,
+        senderPort: Int = AudioProtocol.DEFAULT_STREAM_PORT,
+        expectedLocalRoom: String? = null,
+        expectedLocalPin: String? = null,
+    ) {
+        val room = _state.value.enteredRoomCode.trim()
+        val pin = _state.value.enteredSecurityPin.trim()
+        if (!RoomSecurityHelper.isValidFourDigitCode(room) || !RoomSecurityHelper.isValidFourDigitCode(pin)) {
+            _state.update {
+                it.copy(
+                    pinAuthStatus = PinAuthStatus.REJECTED_INCORRECT_PIN,
+                    pinErrorAlert = "Enter both a 4-digit Room Code and a 4-digit Security PIN.",
+                )
+            }
+            return
+        }
+
+        _state.update {
+            it.copy(
+                pinAuthStatus = PinAuthStatus.VERIFYING,
+                pinErrorAlert = null,
+            )
+        }
+
+        // If verifying against local/same-device session or without remote peer IP, validate directly
+        if (senderHost.isBlank() && expectedLocalRoom != null && expectedLocalPin != null) {
+            val matched =
+                RoomSecurityHelper.constantTimeEquals(room, expectedLocalRoom) &&
+                    RoomSecurityHelper.constantTimeEquals(pin, expectedLocalPin)
+            if (matched) {
+                _state.update {
+                    it.copy(
+                        pinAuthStatus = PinAuthStatus.VERIFIED,
+                        pinErrorAlert = null,
+                    )
+                }
+            } else {
+                jitterBuffer.reset()
+                _state.update {
+                    it.copy(
+                        pinAuthStatus = PinAuthStatus.REJECTED_INCORRECT_PIN,
+                        pinErrorAlert = "Incorrect Security PIN",
+                    )
+                }
+            }
+            return
+        }
+
+        scope.launch {
+            val sock = socket
+            if (sock == null || sock.isClosed || !NetworkUtils.isValidIpv4(senderHost)) {
+                _state.update {
+                    it.copy(
+                        pinAuthStatus = PinAuthStatus.REJECTED_INCORRECT_PIN,
+                        pinErrorAlert = "Start Bridge and enter a valid Sender IP to verify PIN.",
+                    )
+                }
+                return@launch
+            }
+            runCatching {
+                val packetBytes = AudioProtocol.encodeAuthRequest(authSeq++, room, pin)
+                val inet = InetAddress.getByName(senderHost.trim())
+                sock.send(DatagramPacket(packetBytes, packetBytes.size, inet, senderPort))
+            }.onFailure {
+                _state.update { state ->
+                    state.copy(
+                        pinAuthStatus = PinAuthStatus.REJECTED_INCORRECT_PIN,
+                        pinErrorAlert = "Unable to reach Sender at $senderHost:$senderPort",
+                    )
+                }
+            }
+        }
     }
 
     fun setForegroundActive(active: Boolean) {
@@ -66,6 +183,10 @@ class ReceiverBridgeEngine {
         if (_state.value.status == StreamStatus.LISTENING || _state.value.status == StreamStatus.STREAMING) {
             return
         }
+        val preservedRoom = _state.value.enteredRoomCode
+        val preservedPin = _state.value.enteredSecurityPin
+        val preservedVolume = currentVolume
+
         stop()
         jitterBuffer.reset()
         lastPacketReceivedEpochMs = 0L
@@ -84,6 +205,9 @@ class ReceiverBridgeEngine {
                     ReceiverBridgeState(
                         status = StreamStatus.ERROR,
                         listenPort = port,
+                        volume = preservedVolume,
+                        enteredRoomCode = preservedRoom,
+                        enteredSecurityPin = preservedPin,
                         jitterStats = jitterBuffer.snapshotStats(),
                         errorMessage = "Unable to bind UDP port $port: ${error.localizedMessage ?: "Port busy"}",
                     )
@@ -99,11 +223,15 @@ class ReceiverBridgeEngine {
                 ReceiverBridgeState(
                     status = StreamStatus.ERROR,
                     listenPort = port,
+                    volume = preservedVolume,
+                    enteredRoomCode = preservedRoom,
+                    enteredSecurityPin = preservedPin,
                     jitterStats = jitterBuffer.snapshotStats(),
                     errorMessage = "Failed to initialize low-latency AudioTrack output.",
                 )
             return
         }
+        track.setVolume(preservedVolume)
         audioTrack = track
         track.play()
 
@@ -116,9 +244,14 @@ class ReceiverBridgeEngine {
                 totalBridgeLatencyMs = jitterBuffer.snapshotStats().targetDelayMs,
                 bitrateKbps = 0,
                 audioLevel = 0f,
+                volume = preservedVolume,
                 waveformSamples = List(32) { 0.04f },
                 jitterStats = jitterBuffer.snapshotStats(),
                 isLoopbackDemoActive = false,
+                enteredRoomCode = preservedRoom,
+                enteredSecurityPin = preservedPin,
+                pinAuthStatus = PinAuthStatus.UNVERIFIED,
+                pinErrorAlert = null,
                 errorMessage = null,
             )
         }
@@ -152,6 +285,9 @@ class ReceiverBridgeEngine {
             ReceiverBridgeState(
                 status = StreamStatus.IDLE,
                 listenPort = it.listenPort,
+                volume = currentVolume,
+                enteredRoomCode = it.enteredRoomCode,
+                enteredSecurityPin = it.enteredSecurityPin,
                 jitterStats = jitterBuffer.snapshotStats(),
                 isForegroundActive = false,
                 isLoopbackDemoActive = false,
@@ -201,13 +337,15 @@ class ReceiverBridgeEngine {
                             }
                         val sampleFloat =
                             (sin(phaseA) * 0.22 + sin(phaseB) * 0.12) * env
-                        val sampleShort = (sampleFloat * Short.MAX_VALUE).roundToInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+                        val sampleShort =
+                            (sampleFloat * Short.MAX_VALUE)
+                                .roundToInt()
+                                .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                                .toShort()
                         val lo = (sampleShort.toInt() and 0xFF).toByte()
                         val hi = ((sampleShort.toInt() shr 8) and 0xFF).toByte()
-                        // Left
                         pcm[byteIdx++] = lo
                         pcm[byteIdx++] = hi
-                        // Right
                         pcm[byteIdx++] = lo
                         pcm[byteIdx++] = hi
 
@@ -244,7 +382,6 @@ class ReceiverBridgeEngine {
                         }
                     }
 
-                    // Inject tiny realistic micro-jitter (~0-3ms) to showcase live adaptive tracking
                     val jitterSim = if (seq % 17 == 0) 2L else 0L
                     delay(frameMs.toLong() + jitterSim)
                 }
@@ -286,6 +423,28 @@ class ReceiverBridgeEngine {
                                 fallbackSequence = fallbackSeq++,
                             ) ?: continue
 
+                        if (decoded.flags == AudioProtocol.FLAG_AUTH_RESPONSE) {
+                            val text = String(decoded.pcmPayload, Charsets.UTF_8)
+                            val accepted = text.startsWith("OK|")
+                            if (accepted) {
+                                _state.update {
+                                    it.copy(
+                                        pinAuthStatus = PinAuthStatus.VERIFIED,
+                                        pinErrorAlert = null,
+                                    )
+                                }
+                            } else {
+                                jitterBuffer.reset()
+                                _state.update {
+                                    it.copy(
+                                        pinAuthStatus = PinAuthStatus.REJECTED_INCORRECT_PIN,
+                                        pinErrorAlert = text.substringAfter("|", "Incorrect Security PIN"),
+                                    )
+                                }
+                            }
+                            continue
+                        }
+
                         if (decoded.flags == AudioProtocol.FLAG_HEARTBEAT_PING) {
                             val pong =
                                 AudioProtocol.encodeControlPacket(
@@ -295,13 +454,17 @@ class ReceiverBridgeEngine {
                                 )
                             runCatching {
                                 datagramSocket.send(
-                                    DatagramPacket(pong, pong.size, packet.address, packet.port)
+                                    DatagramPacket(pong, pong.size, packet.address, packet.port),
                                 )
                             }
                             continue
                         }
 
                         if (decoded.flags == AudioProtocol.FLAG_AUDIO_PCM && decoded.pcmPayload.isNotEmpty()) {
+                            // If PIN verification was explicitly rejected, block incoming audio frames
+                            if (_state.value.pinAuthStatus == PinAuthStatus.REJECTED_INCORRECT_PIN) {
+                                continue
+                            }
                             lastPacketReceivedEpochMs = System.currentTimeMillis()
                             bytesReceivedWindow += decoded.pcmPayload.size
                             jitterBuffer.pushFrame(
@@ -402,7 +565,6 @@ class ReceiverBridgeEngine {
             )
         if (minBufferSize <= 0) return null
 
-        // Keep hardware buffer tight (20 ms minimum or minBufferSize) for low-latency bridging
         val targetHwBuffer = maxOf(minBufferSize, AudioProtocol.BYTES_PER_MS * 20)
         val attributes =
             AudioAttributes.Builder()

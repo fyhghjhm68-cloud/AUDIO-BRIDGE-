@@ -21,6 +21,7 @@ import kotlinx.coroutines.launch
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.PI
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -28,8 +29,8 @@ import kotlin.math.sin
 /**
  * Low-latency UDP audio sender service.
  * Does NOT request or require Bluetooth permissions.
- * Uses [AdaptiveJitterBuffer] to dynamically adjust packet framing and pacing
- * when toggling between Gaming/Video (Low Latency) and Music (Stability Focus) mid-stream.
+ * Generates 4-digit Room Code and editable 4-digit Security PIN, verifying
+ * receiver auth requests before streaming audio.
  */
 class SenderService(private val context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -37,6 +38,9 @@ class SenderService(private val context: Context) {
 
     private val _state = MutableStateFlow(SenderStreamState())
     val state: StateFlow<SenderStreamState> = _state.asStateFlow()
+
+    private val verifiedReceivers = ConcurrentHashMap.newKeySet<String>()
+    private val blockedReceivers = ConcurrentHashMap.newKeySet<String>()
 
     private var sendJob: Job? = null
     private var pingJob: Job? = null
@@ -56,6 +60,45 @@ class SenderService(private val context: Context) {
 
     @Volatile
     private var recentWaveform: List<Float> = List(32) { 0.04f }
+
+    fun regenerateRoomCode() {
+        val next = RoomSecurityHelper.generateFourDigitCode()
+        verifiedReceivers.clear()
+        blockedReceivers.clear()
+        _state.update {
+            it.copy(
+                roomCode = next,
+                authorizedReceiverCount = 0,
+                lastAuthAlert = null,
+            )
+        }
+    }
+
+    fun regenerateSecurityPin() {
+        val next = RoomSecurityHelper.generateFourDigitCode()
+        verifiedReceivers.clear()
+        blockedReceivers.clear()
+        _state.update {
+            it.copy(
+                securityPin = next,
+                authorizedReceiverCount = 0,
+                lastAuthAlert = null,
+            )
+        }
+    }
+
+    fun updateSecurityPin(newPin: String) {
+        val digitsOnly = newPin.filter { it.isDigit() }.take(4)
+        verifiedReceivers.clear()
+        blockedReceivers.clear()
+        _state.update {
+            it.copy(
+                securityPin = digitsOnly,
+                authorizedReceiverCount = 0,
+                lastAuthAlert = null,
+            )
+        }
+    }
 
     fun updateLatencyMode(mode: LatencyMode) {
         jitterBuffer.updateMode(mode)
@@ -95,6 +138,16 @@ class SenderService(private val context: Context) {
             return
         }
 
+        if (!RoomSecurityHelper.isValidFourDigitCode(_state.value.securityPin)) {
+            _state.update {
+                it.copy(
+                    status = StreamStatus.ERROR,
+                    errorMessage = "Security PIN must be 4 digits before starting stream.",
+                )
+            }
+            return
+        }
+
         if (sourceMode == SenderSourceMode.MICROPHONE_LINE_IN) {
             val hasMicPermission =
                 ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
@@ -114,6 +167,7 @@ class SenderService(private val context: Context) {
         jitterBuffer.reset()
         bytesSentWindow = 0L
         latestRttMs = 0
+        blockedReceivers.remove(cleanHost)
 
         val openedSocket =
             runCatching {
@@ -151,13 +205,14 @@ class SenderService(private val context: Context) {
                 sourceMode = sourceMode,
                 sendIntervalMs = jitterBuffer.recommendedSenderFrameDurationMs(),
                 jitterStats = jitterBuffer.snapshotStats(),
+                lastAuthAlert = null,
                 errorMessage = null,
             )
         }
 
-        startPongListener(openedSocket)
+        startControlListener(openedSocket)
         startHeartbeatPing(openedSocket, targetInet, targetPort)
-        startAudioStreamLoop(openedSocket, targetInet, targetPort, sourceMode)
+        startAudioStreamLoop(openedSocket, targetInet, targetPort, cleanHost, sourceMode)
         startTelemetryLoop()
     }
 
@@ -197,6 +252,7 @@ class SenderService(private val context: Context) {
         datagramSocket: DatagramSocket,
         targetInet: InetAddress,
         targetPort: Int,
+        targetHost: String,
         sourceMode: SenderSourceMode,
     ) {
         sendJob =
@@ -233,7 +289,6 @@ class SenderService(private val context: Context) {
                             val monoShorts = ShortArray(frameSamples)
                             val read = recorder.read(monoShorts, 0, frameSamples, AudioRecord.READ_BLOCKING)
                             if (read > 0) {
-                                // Upmix mono capture to 48kHz stereo 16-bit PCM
                                 val stereo = ByteArray(read * AudioProtocol.BYTES_PER_FRAME)
                                 var idx = 0
                                 for (i in 0 until read) {
@@ -250,7 +305,6 @@ class SenderService(private val context: Context) {
                                 ByteArray(frameSamples * AudioProtocol.BYTES_PER_FRAME)
                             }
                         } else {
-                            // Calibration stereo harmonic chime
                             val stereo = ByteArray(frameSamples * AudioProtocol.BYTES_PER_FRAME)
                             val baseFreq = if ((beatMs / 500) % 2 == 0) 440.0 else 554.37
                             var idx = 0
@@ -268,22 +322,25 @@ class SenderService(private val context: Context) {
                             stereo
                         }
 
-                    val nowMicros = System.nanoTime() / 1_000L
-                    val encoded =
-                        AudioProtocol.encodeAudioPacket(
-                            sequence = sequence++,
-                            timestampMicros = nowMicros,
-                            pcmPayload = pcmBytes,
-                            frameDurationMs = frameMs,
-                        )
-                    runCatching {
-                        datagramSocket.send(
-                            DatagramPacket(encoded, encoded.size, targetInet, targetPort)
-                        )
-                        bytesSentWindow += pcmBytes.size
-                        jitterBuffer.recordSentPacket()
-                        recentAudioLevel = AudioProtocol.computeRmsLevel(pcmBytes)
-                        recentWaveform = AudioProtocol.extractWaveformBars(pcmBytes, 32)
+                    recentAudioLevel = AudioProtocol.computeRmsLevel(pcmBytes)
+                    recentWaveform = AudioProtocol.extractWaveformBars(pcmBytes, 32)
+
+                    if (!blockedReceivers.contains(targetHost)) {
+                        val nowMicros = System.nanoTime() / 1_000L
+                        val encoded =
+                            AudioProtocol.encodeAudioPacket(
+                                sequence = sequence++,
+                                timestampMicros = nowMicros,
+                                pcmPayload = pcmBytes,
+                                frameDurationMs = frameMs,
+                            )
+                        runCatching {
+                            datagramSocket.send(
+                                DatagramPacket(encoded, encoded.size, targetInet, targetPort),
+                            )
+                            bytesSentWindow += pcmBytes.size
+                            jitterBuffer.recordSentPacket()
+                        }
                     }
 
                     if (recorder == null) {
@@ -316,15 +373,59 @@ class SenderService(private val context: Context) {
             }
     }
 
-    private fun startPongListener(datagramSocket: DatagramSocket) {
+    private fun startControlListener(datagramSocket: DatagramSocket) {
         pongListenerJob =
             scope.launch {
-                val buf = ByteArray(128)
+                val buf = ByteArray(256)
                 while (isActive && _state.value.status == StreamStatus.STREAMING) {
                     try {
                         val packet = DatagramPacket(buf, buf.size)
                         datagramSocket.receive(packet)
+                        val peerIp = packet.address?.hostAddress ?: continue
                         val decoded = AudioProtocol.decodePacket(packet.data, packet.length, 0) ?: continue
+
+                        if (decoded.flags == AudioProtocol.FLAG_AUTH_REQUEST) {
+                            val parts = String(decoded.pcmPayload, Charsets.UTF_8).split("|")
+                            val reqRoom = parts.getOrNull(0).orEmpty().trim()
+                            val reqPin = parts.getOrNull(1).orEmpty().trim()
+                            val current = _state.value
+                            val valid =
+                                RoomSecurityHelper.constantTimeEquals(reqRoom, current.roomCode) &&
+                                    RoomSecurityHelper.constantTimeEquals(reqPin, current.securityPin)
+                            val response =
+                                if (valid) {
+                                    blockedReceivers.remove(peerIp)
+                                    verifiedReceivers.add(peerIp)
+                                    _state.update {
+                                        it.copy(
+                                            authorizedReceiverCount = verifiedReceivers.size,
+                                            lastAuthAlert = null,
+                                        )
+                                    }
+                                    AudioProtocol.encodeAuthResponse(decoded.sequence, true, "PIN Verified")
+                                } else {
+                                    verifiedReceivers.remove(peerIp)
+                                    blockedReceivers.add(peerIp)
+                                    _state.update {
+                                        it.copy(
+                                            authorizedReceiverCount = verifiedReceivers.size,
+                                            lastAuthAlert = "Blocked $peerIp: Incorrect Security PIN",
+                                        )
+                                    }
+                                    AudioProtocol.encodeAuthResponse(
+                                        decoded.sequence,
+                                        false,
+                                        "Incorrect Security PIN",
+                                    )
+                                }
+                            runCatching {
+                                datagramSocket.send(
+                                    DatagramPacket(response, response.size, packet.address, packet.port),
+                                )
+                            }
+                            continue
+                        }
+
                         if (decoded.flags == AudioProtocol.FLAG_HEARTBEAT_PONG && decoded.timestampMicros > 0L) {
                             val nowMicros = System.nanoTime() / 1_000L
                             val rttMs = ((nowMicros - decoded.timestampMicros) / 1_000L).toInt().coerceIn(1, 999)

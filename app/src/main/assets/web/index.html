@@ -1,0 +1,1006 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>AudioBridge • Universal Web Sync</title>
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" defer></script>
+  <style>
+    :root {
+      --bg: #0A0E14;
+      --surface: #121821;
+      --surface-2: #1A2230;
+      --outline: #2A374B;
+      --cyan: #00E5FF;
+      --amber: #FF9E2C;
+      --emerald: #2EE59D;
+      --coral: #FF5C7C;
+      --ink: #F2F6FA;
+      --ink-2: #9AA8BA;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      --sans: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: radial-gradient(circle at top right, rgba(0,229,255,0.08), transparent 45%), var(--bg);
+      color: var(--ink);
+      font-family: var(--sans);
+      padding: 16px;
+      display: flex;
+      justify-content: center;
+    }
+    .app {
+      width: 100%;
+      max-width: 680px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      padding-bottom: 32px;
+    }
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 4px 0;
+    }
+    .brand { display: flex; flex-direction: column; }
+    .brand h1 { margin: 0; font-size: 24px; letter-spacing: -0.3px; }
+    .brand span { font-size: 12px; font-family: var(--mono); color: var(--cyan); }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--outline);
+      background: var(--surface-2);
+      font-size: 12px;
+      font-family: var(--mono);
+      color: var(--ink-2);
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ink-2); }
+    .dot.ok { background: var(--emerald); box-shadow: 0 0 8px var(--emerald); }
+    .dot.rx { background: var(--cyan); box-shadow: 0 0 8px var(--cyan); }
+    .dot.tx { background: var(--amber); box-shadow: 0 0 8px var(--amber); }
+    .dot.err { background: var(--coral); box-shadow: 0 0 8px var(--coral); }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--outline);
+      border-radius: 20px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .hero-grid { display: grid; grid-template-columns: 1fr; gap: 12px; }
+    @media (min-width: 560px) { .hero-grid { grid-template-columns: 1fr 1fr; } }
+
+    .hero-btn {
+      text-align: left;
+      border: 1px solid var(--outline);
+      background: linear-gradient(135deg, rgba(0,229,255,0.14), var(--surface));
+      color: var(--ink);
+      border-radius: 20px;
+      padding: 18px;
+      cursor: pointer;
+      transition: transform 0.12s ease, border-color 0.15s ease;
+    }
+    .hero-btn.tx {
+      background: linear-gradient(135deg, rgba(255,158,44,0.15), var(--surface));
+      border-color: rgba(255,158,44,0.45);
+    }
+    .hero-btn.rx { border-color: rgba(0,229,255,0.45); }
+    .hero-btn:active { transform: scale(0.985); }
+    .hero-badge { font-family: var(--mono); font-size: 11px; margin-bottom: 6px; display: block; }
+    .hero-btn.rx .hero-badge { color: var(--cyan); }
+    .hero-btn.tx .hero-badge { color: var(--amber); }
+    .hero-title { font-size: 18px; font-weight: 700; display: block; margin-bottom: 4px; }
+    .hero-desc { font-size: 13px; color: var(--ink-2); line-height: 1.4; }
+
+    .seg-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .seg-btn {
+      padding: 12px;
+      border-radius: 14px;
+      border: 1px solid var(--outline);
+      background: var(--surface-2);
+      color: var(--ink-2);
+      cursor: pointer;
+      text-align: left;
+      font-family: var(--sans);
+    }
+    .seg-btn strong { display: block; font-size: 13px; color: var(--ink); margin-bottom: 2px; }
+    .seg-btn span { font-size: 11px; font-family: var(--mono); }
+    .seg-btn.active-cyan { border-color: var(--cyan); background: rgba(0,229,255,0.14); color: var(--cyan); }
+    .seg-btn.active-amber { border-color: var(--amber); background: rgba(255,158,44,0.14); color: var(--amber); }
+
+    .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+    .pin-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .field-box {
+      background: var(--surface-2);
+      border: 1px solid var(--outline);
+      border-radius: 14px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .field-box label {
+      font-size: 11px;
+      font-family: var(--mono);
+      color: var(--ink-2);
+      text-transform: uppercase;
+    }
+    .code-display {
+      font-family: var(--mono);
+      font-size: 28px;
+      font-weight: 700;
+      letter-spacing: 6px;
+      color: var(--cyan);
+    }
+    .code-input {
+      width: 100%;
+      background: var(--bg);
+      border: 1px solid var(--outline);
+      border-radius: 10px;
+      color: var(--ink);
+      font-family: var(--mono);
+      font-size: 24px;
+      font-weight: 700;
+      letter-spacing: 6px;
+      padding: 8px 12px;
+      text-align: center;
+      outline: none;
+    }
+    .code-input:focus { border-color: var(--cyan); }
+    .btn {
+      border: none;
+      border-radius: 14px;
+      padding: 13px 16px;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      min-height: 48px;
+    }
+    .btn-cyan { background: var(--cyan); color: #00242B; }
+    .btn-amber { background: var(--amber); color: #2D1700; }
+    .btn-coral { background: var(--coral); color: var(--ink); }
+    .btn-ghost {
+      background: var(--surface-2);
+      color: var(--ink);
+      border: 1px solid var(--outline);
+      min-height: 40px;
+      padding: 8px 12px;
+      font-size: 12px;
+    }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    canvas {
+      width: 100%;
+      height: 76px;
+      background: var(--surface-2);
+      border-radius: 14px;
+      border: 1px solid var(--outline);
+      display: block;
+    }
+    .alert {
+      border-radius: 14px;
+      padding: 12px 14px;
+      font-size: 13px;
+      line-height: 1.4;
+      display: none;
+    }
+    .alert.show { display: block; }
+    .alert.error {
+      background: rgba(255,92,124,0.16);
+      border: 1px solid var(--coral);
+      color: #FFD7DF;
+    }
+    .alert.warn {
+      background: rgba(255,158,44,0.14);
+      border: 1px solid var(--amber);
+      color: #FFE4BD;
+    }
+    .alert.ok {
+      background: rgba(46,229,157,0.14);
+      border: 1px solid var(--emerald);
+      color: #C9FFE9;
+    }
+    .hidden { display: none !important; }
+    .slider-row { display: flex; align-items: center; gap: 12px; }
+    input[type="range"] { flex: 1; accent-color: var(--cyan); }
+    .mono { font-family: var(--mono); }
+    .muted { color: var(--ink-2); font-size: 13px; }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <header class="header">
+      <div class="brand">
+        <h1>AudioBridge Web</h1>
+        <span id="transportBadge">LAN WebRTC • PIN-Verified Sync</span>
+      </div>
+      <div class="pill">
+        <span class="dot" id="statusDot"></span>
+        <span id="statusText">Ready</span>
+      </div>
+    </header>
+
+    <div id="globalAlert" class="alert"></div>
+
+    <!-- Transport & Latency Mode Selector -->
+    <section class="card">
+      <div class="row">
+        <strong style="font-size:14px;">Adaptive Jitter Buffer &amp; Signaling</strong>
+        <span class="mono" style="font-size:12px;color:var(--cyan);" id="latencyReadout">Target ~18 ms</span>
+      </div>
+      <div class="seg-row">
+        <button type="button" class="seg-btn active-cyan" id="modeLowBtn">
+          <strong>Gaming/Video (Low Latency)</strong>
+          <span>~18 ms target • lip-sync</span>
+        </button>
+        <button type="button" class="seg-btn" id="modeMusicBtn">
+          <strong>Music (Stability Focus)</strong>
+          <span>~85 ms target • smooth</span>
+        </button>
+      </div>
+      <div class="seg-row">
+        <button type="button" class="seg-btn active-cyan" id="sigLanBtn">
+          <strong>Local Wi-Fi / Hotspot</strong>
+          <span>Zero-internet LAN signaling</span>
+        </button>
+        <button type="button" class="seg-btn" id="sigPeerJsBtn">
+          <strong>PeerJS Cloud Relay</strong>
+          <span>WebRTC DataChannel via PeerJS</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- Two Large Launch Buttons -->
+    <section id="launchView" class="hero-grid">
+      <button type="button" class="hero-btn tx" id="openSenderBtn">
+        <span class="hero-badge">DESKTOP HOST • NO BLUETOOTH NEEDED</span>
+        <span class="hero-title">Send Desktop Audio</span>
+        <span class="hero-desc">Capture Windows/macOS system audio via getDisplayMedia (video stripped) with 4-digit Room Code &amp; PIN lock.</span>
+      </button>
+      <button type="button" class="hero-btn rx" id="openReceiverBtn">
+        <span class="hero-badge">PHONE BRIDGE • BLUETOOTH A2DP READY</span>
+        <span class="hero-title">Act as Speaker / Bridge</span>
+        <span class="hero-desc">Enter Room Code &amp; Security PIN to play desktop audio on boAt/JBL Bluetooth speakers with Screen Wake Lock.</span>
+      </button>
+    </section>
+
+    <!-- Desktop Sender Mode View -->
+    <section id="senderView" class="card hidden">
+      <div class="row">
+        <div>
+          <strong style="font-size:17px;">Desktop Audio Sender</strong>
+          <div class="muted">Captures pure system audio (video tracks automatically stripped)</div>
+        </div>
+        <button type="button" class="btn btn-ghost" id="senderBackBtn">Back</button>
+      </div>
+
+      <div class="pin-grid">
+        <div class="field-box">
+          <label for="senderRoomDisplay">4-Digit Room Code</label>
+          <div class="row">
+            <span class="code-display" id="senderRoomDisplay">0000</span>
+            <button type="button" class="btn btn-ghost" id="regenRoomBtn">New</button>
+          </div>
+        </div>
+        <div class="field-box">
+          <label for="senderPinInput">4-Digit Security PIN (Editable)</label>
+          <div class="row">
+            <input id="senderPinInput" class="code-input" type="text" inputmode="numeric" maxlength="4" pattern="\d{4}" aria-label="4-digit Security PIN" />
+            <button type="button" class="btn btn-ghost" id="regenPinBtn">Rand</button>
+          </div>
+        </div>
+      </div>
+
+      <canvas id="senderCanvas" width="600" height="76"></canvas>
+
+      <div class="row">
+        <span class="mono" style="font-size:12px;" id="senderAuthStatus">Waiting for receiver PIN verification...</span>
+        <span class="mono" style="font-size:12px;color:var(--amber);" id="senderAudioTrackInfo">No capture active</span>
+      </div>
+
+      <div class="row">
+        <button type="button" class="btn btn-amber" style="flex:1;" id="startCaptureBtn">Capture System Audio &amp; Host Room</button>
+        <button type="button" class="btn btn-coral hidden" id="stopSenderBtn">Stop Streaming</button>
+      </div>
+    </section>
+
+    <!-- Phone Receiver / Bridge Mode View -->
+    <section id="receiverView" class="card hidden">
+      <div class="row">
+        <div>
+          <strong style="font-size:17px;">Phone Speaker / Bridge</strong>
+          <div class="muted">Routes incoming audio to your connected Bluetooth speaker or headphones</div>
+        </div>
+        <button type="button" class="btn btn-ghost" id="receiverBackBtn">Back</button>
+      </div>
+
+      <div id="pinRejectedAlert" class="alert error">
+        <strong>Incorrect Security PIN</strong> — Audio stream blocked. Verify the 4-digit PIN shown on the Desktop Sender and try again.
+      </div>
+
+      <div class="pin-grid">
+        <div class="field-box">
+          <label for="rxRoomInput">Enter 4-Digit Room Code</label>
+          <input id="rxRoomInput" class="code-input" type="text" inputmode="numeric" maxlength="4" placeholder="1234" />
+        </div>
+        <div class="field-box">
+          <label for="rxPinInput">Enter 4-Digit Security PIN</label>
+          <input id="rxPinInput" class="code-input" type="password" inputmode="numeric" maxlength="4" placeholder="••••" />
+        </div>
+      </div>
+
+      <canvas id="receiverCanvas" width="600" height="76"></canvas>
+
+      <div class="slider-row">
+        <span class="mono" style="font-size:12px;color:var(--ink-2);">VOLUME</span>
+        <input id="rxVolumeSlider" type="range" min="0" max="100" value="100" aria-label="Playback Volume" />
+        <span class="mono" style="font-size:12px;color:var(--cyan);" id="rxVolumeLabel">100%</span>
+      </div>
+
+      <div class="row">
+        <span class="mono" style="font-size:12px;" id="wakeLockBadge">Screen Wake Lock: Standby</span>
+        <span class="mono" style="font-size:12px;color:var(--emerald);" id="rxStreamBadge">Audio Locked Until PIN Verified</span>
+      </div>
+
+      <audio id="remoteAudio" autoplay playsinline></audio>
+
+      <div class="row">
+        <button type="button" class="btn btn-cyan" style="flex:1;" id="connectBridgeBtn">Verify PIN &amp; Connect Bridge</button>
+        <button type="button" class="btn btn-coral hidden" id="disconnectBridgeBtn">Disconnect</button>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      'use strict';
+
+      const FOUR_DIGIT_RE = /^\d{4}$/;
+      const state = {
+        mode: 'gaming', // 'gaming' | 'music'
+        signaling: 'lan', // 'lan' | 'peerjs'
+        senderRoom: randomFourDigit(),
+        senderPin: randomFourDigit(),
+        pc: null,
+        dataChannel: null,
+        peer: null,
+        peerConn: null,
+        peerCall: null,
+        localAudioStream: null,
+        remoteStream: null,
+        audioSender: null,
+        pollTimer: null,
+        wakeLock: null,
+        analyserRaf: null,
+        audioCtx: null,
+        receiverPinVerified: false,
+      };
+
+      const el = (id) => document.getElementById(id);
+
+      function randomFourDigit() {
+        return String(Math.floor(1000 + Math.random() * 9000));
+      }
+
+      function setStatus(text, tone) {
+        el('statusText').textContent = text;
+        const dot = el('statusDot');
+        dot.className = 'dot' + (tone ? ' ' + tone : '');
+      }
+
+      function showAlert(msg, kind) {
+        const box = el('globalAlert');
+        if (!msg) {
+          box.className = 'alert';
+          box.textContent = '';
+          return;
+        }
+        box.textContent = msg;
+        box.className = 'alert show ' + (kind || 'warn');
+      }
+
+      function applyLatencyToReceiver() {
+        const delaySec = state.mode === 'gaming' ? 0.018 : 0.095;
+        el('latencyReadout').textContent = state.mode === 'gaming' ? 'Target ~18 ms' : 'Target ~95 ms';
+        if (state.pc && typeof state.pc.getReceivers === 'function') {
+          state.pc.getReceivers().forEach((r) => {
+            if (r.track && r.track.kind === 'audio' && 'playoutDelayHint' in r) {
+              try { r.playoutDelayHint = delaySec; } catch (_) {}
+            }
+          });
+        }
+      }
+
+      function switchLatencyMode(mode) {
+        state.mode = mode;
+        el('modeLowBtn').className = 'seg-btn' + (mode === 'gaming' ? ' active-cyan' : '');
+        el('modeMusicBtn').className = 'seg-btn' + (mode === 'music' ? ' active-amber' : '');
+        applyLatencyToReceiver();
+      }
+
+      function switchSignaling(sig) {
+        state.signaling = sig;
+        el('sigLanBtn').className = 'seg-btn' + (sig === 'lan' ? ' active-cyan' : '');
+        el('sigPeerJsBtn').className = 'seg-btn' + (sig === 'peerjs' ? ' active-amber' : '');
+        el('transportBadge').textContent =
+          sig === 'lan' ? 'LAN WebRTC • PIN-Verified Sync' : 'PeerJS Cloud • PIN-Verified Sync';
+      }
+
+      function refreshSenderCodesUI() {
+        el('senderRoomDisplay').textContent = state.senderRoom;
+        el('senderPinInput').value = state.senderPin;
+      }
+
+      async function acquireWakeLock() {
+        if (!('wakeLock' in navigator)) {
+          el('wakeLockBadge').textContent = 'Screen Wake Lock: Unsupported by browser';
+          return;
+        }
+        try {
+          state.wakeLock = await navigator.wakeLock.request('screen');
+          el('wakeLockBadge').textContent = 'Screen Wake Lock: ACTIVE (Awake)';
+          state.wakeLock.addEventListener('release', () => {
+            el('wakeLockBadge').textContent = 'Screen Wake Lock: Released';
+          });
+        } catch (err) {
+          el('wakeLockBadge').textContent = 'Screen Wake Lock: Requires HTTPS/Gesture';
+        }
+      }
+
+      function releaseWakeLock() {
+        if (state.wakeLock) {
+          state.wakeLock.release().catch(() => {});
+          state.wakeLock = null;
+        }
+        el('wakeLockBadge').textContent = 'Screen Wake Lock: Standby';
+      }
+
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && !el('receiverView').classList.contains('hidden')) {
+          if (state.receiverPinVerified) acquireWakeLock();
+        }
+      });
+
+      function startVisualizer(stream, canvasId, barColor) {
+        stopVisualizer();
+        const canvas = el(canvasId);
+        const ctx = canvas.getContext('2d');
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx || !stream) return;
+        try {
+          state.audioCtx = new AudioCtx();
+          const src = state.audioCtx.createMediaStreamSource(stream);
+          const analyser = state.audioCtx.createAnalyser();
+          analyser.fftSize = 64;
+          src.connect(analyser);
+          const data = new Uint8Array(analyser.frequencyBinCount);
+
+          const draw = () => {
+            analyser.getByteFrequencyData(data);
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            const bars = 28;
+            const gap = 6;
+            const barW = (canvas.width - gap * (bars - 1)) / bars;
+            for (let i = 0; i < bars; i++) {
+              const v = (data[i % data.length] || 8) / 255;
+              const h = Math.max(4, v * (canvas.height - 12));
+              const y = (canvas.height - h) / 2;
+              ctx.fillStyle = barColor;
+              ctx.fillRect(i * (barW + gap), y, barW, h);
+            }
+            state.analyserRaf = requestAnimationFrame(draw);
+          };
+          draw();
+        } catch (_) {}
+      }
+
+      function stopVisualizer() {
+        if (state.analyserRaf) {
+          cancelAnimationFrame(state.analyserRaf);
+          state.analyserRaf = null;
+        }
+        if (state.audioCtx) {
+          state.audioCtx.close().catch(() => {});
+          state.audioCtx = null;
+        }
+      }
+
+      function teardownConnections() {
+        if (state.pollTimer) {
+          clearInterval(state.pollTimer);
+          state.pollTimer = null;
+        }
+        if (state.dataChannel) {
+          try { state.dataChannel.close(); } catch (_) {}
+          state.dataChannel = null;
+        }
+        if (state.pc) {
+          try { state.pc.close(); } catch (_) {}
+          state.pc = null;
+        }
+        if (state.peerCall) {
+          try { state.peerCall.close(); } catch (_) {}
+          state.peerCall = null;
+        }
+        if (state.peerConn) {
+          try { state.peerConn.close(); } catch (_) {}
+          state.peerConn = null;
+        }
+        if (state.peer) {
+          try { state.peer.destroy(); } catch (_) {}
+          state.peer = null;
+        }
+        if (state.localAudioStream) {
+          state.localAudioStream.getTracks().forEach((t) => t.stop());
+          state.localAudioStream = null;
+        }
+        const audioEl = el('remoteAudio');
+        if (audioEl) {
+          audioEl.pause();
+          audioEl.srcObject = null;
+        }
+        state.audioSender = null;
+        state.receiverPinVerified = false;
+        stopVisualizer();
+        releaseWakeLock();
+      }
+
+      async function apiPost(path, body) {
+        const res = await fetch(path, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        return res.json();
+      }
+
+      async function apiGet(path) {
+        const res = await fetch(path, { cache: 'no-store' });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        return res.json();
+      }
+
+      // ================= DESKTOP SENDER =================
+      async function startDesktopSender() {
+        const customPin = el('senderPinInput').value.trim();
+        if (!FOUR_DIGIT_RE.test(customPin)) {
+          showAlert('Security PIN must be exactly 4 digits (e.g., 4829).', 'error');
+          return;
+        }
+        state.senderPin = customPin;
+        showAlert('', '');
+
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+          showAlert(
+            'Browser blocked getDisplayMedia on insecure HTTP origin. In Desktop Chrome/Edge, open chrome://flags/#unsafely-treat-insecure-origin-as-secure, add this URL, or use HTTPS / localhost.',
+            'warn'
+          );
+          return;
+        }
+
+        let capturedStream;
+        try {
+          capturedStream = await navigator.mediaDevices.getDisplayMedia({
+            video: true,
+            audio: {
+              echoCancellation: false,
+              noiseSuppression: false,
+              autoGainControl: false,
+            },
+          });
+        } catch (err) {
+          showAlert('Screen/system audio capture cancelled: ' + err.message, 'warn');
+          return;
+        }
+
+        // Strip all video tracks so ONLY pure system audio is transmitted
+        capturedStream.getVideoTracks().forEach((vt) => {
+          vt.stop();
+          capturedStream.removeTrack(vt);
+        });
+
+        if (capturedStream.getAudioTracks().length === 0) {
+          showAlert('No audio track captured! Re-run capture and check "Share system audio" in the browser prompt.', 'error');
+          return;
+        }
+
+        state.localAudioStream = capturedStream;
+        const audioTrack = capturedStream.getAudioTracks()[0];
+        // Hold track muted until receiver passes 4-digit PIN verification
+        audioTrack.enabled = false;
+
+        el('senderAudioTrackInfo').textContent = 'System Audio Ready (PIN Locked)';
+        el('startCaptureBtn').classList.add('hidden');
+        el('stopSenderBtn').classList.remove('hidden');
+        startVisualizer(capturedStream, 'senderCanvas', '#FF9E2C');
+
+        if (state.signaling === 'peerjs' && window.Peer) {
+          startPeerJsSender(capturedStream, audioTrack);
+        } else {
+          await startLanWebRtcSender(capturedStream, audioTrack);
+        }
+      }
+
+      function handlePinCheckMessage(rawMsg, sendFn, onAuthorized) {
+        let msg;
+        try {
+          msg = typeof rawMsg === 'string' ? JSON.parse(rawMsg) : rawMsg;
+        } catch (_) {
+          return;
+        }
+        if (!msg || msg.type !== 'AUTH_VERIFY') return;
+
+        const roomOk = String(msg.roomCode || '').trim() === state.senderRoom;
+        const pinOk = String(msg.pin || '').trim() === state.senderPin;
+        if (roomOk && pinOk) {
+          sendFn({ type: 'AUTH_ACCEPTED' });
+          el('senderAuthStatus').textContent = 'Receiver PIN Verified • Streaming System Audio';
+          setStatus('Streaming Audio', 'tx');
+          onAuthorized();
+        } else {
+          sendFn({ type: 'AUTH_REJECTED', message: 'Incorrect Security PIN' });
+          el('senderAuthStatus').textContent = 'Blocked unauthorized receiver (Incorrect Security PIN)';
+        }
+      }
+
+      function startPeerJsSender(stream, audioTrack) {
+        const peerId = 'audiobridge-room-' + state.senderRoom;
+        const peer = new window.Peer(peerId);
+        state.peer = peer;
+        setStatus('Hosting PeerJS Room ' + state.senderRoom, 'tx');
+        el('senderAuthStatus').textContent = 'PeerJS Room Ready • Waiting for PIN check...';
+
+        peer.on('connection', (conn) => {
+          state.peerConn = conn;
+          conn.on('data', (data) => {
+            handlePinCheckMessage(
+              data,
+              (payload) => conn.send(payload),
+              () => {
+                audioTrack.enabled = true;
+                el('senderAudioTrackInfo').textContent = 'Pure Audio Streaming (PeerJS)';
+                state.peerCall = peer.call(conn.peer, stream);
+              }
+            );
+          });
+        });
+        peer.on('error', (err) => {
+          showAlert('PeerJS error: ' + err.message, 'error');
+        });
+      }
+
+      async function startLanWebRtcSender(stream, audioTrack) {
+        await apiPost('/api/room/create', { roomCode: state.senderRoom });
+        const pc = new RTCPeerConnection({
+          iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
+        });
+        state.pc = pc;
+
+        // Add transceiver with null track first; only replaceTrack(audioTrack) after PIN succeeds
+        const transceiver = pc.addTransceiver('audio', { direction: 'sendonly' });
+        state.audioSender = transceiver.sender;
+
+        const dc = pc.createDataChannel('audiobridge-auth');
+        state.dataChannel = dc;
+        dc.onopen = () => {
+          el('senderAuthStatus').textContent = 'DataChannel open • Verifying Receiver PIN...';
+        };
+        dc.onmessage = async (event) => {
+          handlePinCheckMessage(
+            event.data,
+            (payload) => dc.send(JSON.stringify(payload)),
+            async () => {
+              audioTrack.enabled = true;
+              await state.audioSender.replaceTrack(audioTrack);
+              el('senderAudioTrackInfo').textContent = 'Pure Audio Streaming (WebRTC)';
+            }
+          );
+        };
+
+        pc.onicecandidate = (e) => {
+          if (e.candidate) {
+            apiPost('/api/room/ice', {
+              roomCode: state.senderRoom,
+              role: 'sender',
+              candidate: e.candidate.toJSON(),
+            }).catch(() => {});
+          }
+        };
+
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+        await apiPost('/api/room/offer', {
+          roomCode: state.senderRoom,
+          sdp: offer.sdp,
+          type: offer.type,
+        });
+
+        setStatus('Hosting Room ' + state.senderRoom, 'tx');
+        el('senderAuthStatus').textContent = 'Room ' + state.senderRoom + ' active • Waiting for Receiver...';
+
+        let appliedAnswer = false;
+        let seenIce = 0;
+        state.pollTimer = setInterval(async () => {
+          try {
+            if (!appliedAnswer) {
+              const ans = await apiGet('/api/room/answer?roomCode=' + state.senderRoom);
+              if (ans.sdp) {
+                await pc.setRemoteDescription(new RTCSessionDescription({ type: 'answer', sdp: ans.sdp }));
+                appliedAnswer = true;
+              }
+            }
+            const iceRes = await apiGet('/api/room/ice?roomCode=' + state.senderRoom + '&role=receiver');
+            if (Array.isArray(iceRes.candidates)) {
+              for (let i = seenIce; i < iceRes.candidates.length; i++) {
+                await pc.addIceCandidate(new RTCIceCandidate(iceRes.candidates[i]));
+              }
+              seenIce = iceRes.candidates.length;
+            }
+          } catch (_) {}
+        }, 700);
+      }
+
+      // ================= PHONE RECEIVER / BRIDGE =================
+      async function connectPhoneBridge() {
+        const roomCode = el('rxRoomInput').value.trim();
+        const pin = el('rxPinInput').value.trim();
+        el('pinRejectedAlert').classList.remove('show');
+        showAlert('', '');
+
+        if (!FOUR_DIGIT_RE.test(roomCode) || !FOUR_DIGIT_RE.test(pin)) {
+          showAlert('Please enter both a valid 4-digit Room Code and 4-digit Security PIN.', 'error');
+          return;
+        }
+
+        teardownConnections();
+        await acquireWakeLock();
+        el('connectBridgeBtn').classList.add('hidden');
+        el('disconnectBridgeBtn').classList.remove('hidden');
+        el('rxStreamBadge').textContent = 'Verifying Security PIN...';
+        setStatus('Verifying PIN...', 'rx');
+
+        if (state.signaling === 'peerjs' && window.Peer) {
+          connectPeerJsReceiver(roomCode, pin);
+        } else {
+          await connectLanWebRtcReceiver(roomCode, pin);
+        }
+      }
+
+      function rejectPinAndBlockAudio(reason) {
+        teardownConnections();
+        el('connectBridgeBtn').classList.remove('hidden');
+        el('disconnectBridgeBtn').classList.add('hidden');
+        el('rxStreamBadge').textContent = 'Stream Blocked';
+        el('pinRejectedAlert').classList.add('show');
+        setStatus('PIN Rejected', 'err');
+        alert(reason || 'Incorrect Security PIN');
+      }
+
+      function attachAuthorizedRemoteStream(stream) {
+        state.receiverPinVerified = true;
+        state.remoteStream = stream;
+        const audioEl = el('remoteAudio');
+        audioEl.srcObject = stream;
+        audioEl.volume = Number(el('rxVolumeSlider').value) / 100;
+        audioEl.play().catch(() => {});
+        applyLatencyToReceiver();
+        startVisualizer(stream, 'receiverCanvas', '#00E5FF');
+        el('rxStreamBadge').textContent = 'PIN Verified • Routing to Speaker';
+        setStatus('Bridging Audio', 'ok');
+      }
+
+      function connectPeerJsReceiver(roomCode, pin) {
+        const peer = new window.Peer();
+        state.peer = peer;
+        peer.on('open', () => {
+          const conn = peer.connect('audiobridge-room-' + roomCode);
+          state.peerConn = conn;
+          conn.on('open', () => {
+            conn.send({ type: 'AUTH_VERIFY', roomCode, pin });
+          });
+          conn.on('data', (raw) => {
+            const msg = typeof raw === 'string' ? JSON.parse(raw) : raw;
+            if (msg.type === 'AUTH_REJECTED') {
+              rejectPinAndBlockAudio('Incorrect Security PIN');
+            } else if (msg.type === 'AUTH_ACCEPTED') {
+              el('rxStreamBadge').textContent = 'PIN Verified • Receiving Stream...';
+            }
+          });
+        });
+
+        peer.on('call', (call) => {
+          state.peerCall = call;
+          call.answer();
+          call.on('stream', (remoteStream) => {
+            attachAuthorizedRemoteStream(remoteStream);
+          });
+        });
+
+        peer.on('error', (err) => {
+          showAlert('PeerJS connection error: ' + err.message, 'error');
+          setStatus('Error', 'err');
+        });
+      }
+
+      async function connectLanWebRtcReceiver(roomCode, pin) {
+        let offerData;
+        try {
+          offerData = await apiGet('/api/room/offer?roomCode=' + roomCode);
+        } catch (_) {
+          offerData = {};
+        }
+        if (!offerData || !offerData.sdp) {
+          showAlert('Room ' + roomCode + ' not found. Check the 4-digit Room Code on Desktop Sender.', 'error');
+          el('connectBridgeBtn').classList.remove('hidden');
+          el('disconnectBridgeBtn').classList.add('hidden');
+          setStatus('Room Not Found', 'err');
+          releaseWakeLock();
+          return;
+        }
+
+        const pc = new RTCPeerConnection({
+          iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
+        });
+        state.pc = pc;
+
+        pc.ontrack = (event) => {
+          if (!state.receiverPinVerified) return;
+          const stream = event.streams[0] || new MediaStream([event.track]);
+          attachAuthorizedRemoteStream(stream);
+        };
+
+        pc.ondatachannel = (event) => {
+          const dc = event.channel;
+          state.dataChannel = dc;
+          dc.onopen = () => {
+            dc.send(JSON.stringify({ type: 'AUTH_VERIFY', roomCode, pin }));
+          };
+          dc.onmessage = (msgEvent) => {
+            let msg;
+            try { msg = JSON.parse(msgEvent.data); } catch (_) { return; }
+            if (msg.type === 'AUTH_REJECTED') {
+              rejectPinAndBlockAudio('Incorrect Security PIN');
+            } else if (msg.type === 'AUTH_ACCEPTED') {
+              state.receiverPinVerified = true;
+              el('rxStreamBadge').textContent = 'PIN Verified • Awaiting Audio Track...';
+              const receivers = pc.getReceivers();
+              const audioTracks = receivers.map((r) => r.track).filter((t) => t && t.kind === 'audio');
+              if (audioTracks.length > 0) {
+                attachAuthorizedRemoteStream(new MediaStream(audioTracks));
+              }
+            }
+          };
+        };
+
+        pc.onicecandidate = (e) => {
+          if (e.candidate) {
+            apiPost('/api/room/ice', {
+              roomCode,
+              role: 'receiver',
+              candidate: e.candidate.toJSON(),
+            }).catch(() => {});
+          }
+        };
+
+        await pc.setRemoteDescription(new RTCSessionDescription({ type: 'offer', sdp: offerData.sdp }));
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        await apiPost('/api/room/answer', { roomCode, sdp: answer.sdp, type: answer.type });
+
+        let seenIce = 0;
+        state.pollTimer = setInterval(async () => {
+          try {
+            const iceRes = await apiGet('/api/room/ice?roomCode=' + roomCode + '&role=sender');
+            if (Array.isArray(iceRes.candidates)) {
+              for (let i = seenIce; i < iceRes.candidates.length; i++) {
+                await pc.addIceCandidate(new RTCIceCandidate(iceRes.candidates[i]));
+              }
+              seenIce = iceRes.candidates.length;
+            }
+          } catch (_) {}
+        }, 700);
+      }
+
+      // ================= UI WIRING =================
+      el('modeLowBtn').addEventListener('click', () => switchLatencyMode('gaming'));
+      el('modeMusicBtn').addEventListener('click', () => switchLatencyMode('music'));
+      el('sigLanBtn').addEventListener('click', () => switchSignaling('lan'));
+      el('sigPeerJsBtn').addEventListener('click', () => switchSignaling('peerjs'));
+
+      el('openSenderBtn').addEventListener('click', () => {
+        el('launchView').classList.add('hidden');
+        el('senderView').classList.remove('hidden');
+        refreshSenderCodesUI();
+      });
+
+      el('openReceiverBtn').addEventListener('click', () => {
+        el('launchView').classList.add('hidden');
+        el('receiverView').classList.remove('hidden');
+      });
+
+      el('senderBackBtn').addEventListener('click', () => {
+        teardownConnections();
+        el('senderView').classList.add('hidden');
+        el('launchView').classList.remove('hidden');
+        el('startCaptureBtn').classList.remove('hidden');
+        el('stopSenderBtn').classList.add('hidden');
+        setStatus('Ready', '');
+      });
+
+      el('receiverBackBtn').addEventListener('click', () => {
+        teardownConnections();
+        el('receiverView').classList.add('hidden');
+        el('launchView').classList.remove('hidden');
+        el('connectBridgeBtn').classList.remove('hidden');
+        el('disconnectBridgeBtn').classList.add('hidden');
+        setStatus('Ready', '');
+      });
+
+      el('regenRoomBtn').addEventListener('click', () => {
+        state.senderRoom = randomFourDigit();
+        refreshSenderCodesUI();
+      });
+
+      el('regenPinBtn').addEventListener('click', () => {
+        state.senderPin = randomFourDigit();
+        refreshSenderCodesUI();
+      });
+
+      el('senderPinInput').addEventListener('input', (e) => {
+        const cleaned = e.target.value.replace(/\D/g, '').slice(0, 4);
+        e.target.value = cleaned;
+        if (cleaned.length === 4) state.senderPin = cleaned;
+      });
+
+      el('rxRoomInput').addEventListener('input', (e) => {
+        e.target.value = e.target.value.replace(/\D/g, '').slice(0, 4);
+      });
+
+      el('rxPinInput').addEventListener('input', (e) => {
+        e.target.value = e.target.value.replace(/\D/g, '').slice(0, 4);
+      });
+
+      el('rxVolumeSlider').addEventListener('input', (e) => {
+        const val = Number(e.target.value);
+        el('rxVolumeLabel').textContent = val + '%';
+        el('remoteAudio').volume = val / 100;
+      });
+
+      el('startCaptureBtn').addEventListener('click', startDesktopSender);
+      el('stopSenderBtn').addEventListener('click', () => {
+        teardownConnections();
+        el('startCaptureBtn').classList.remove('hidden');
+        el('stopSenderBtn').classList.add('hidden');
+        el('senderAuthStatus').textContent = 'Streaming stopped.';
+        el('senderAudioTrackInfo').textContent = 'No capture active';
+        setStatus('Ready', '');
+      });
+
+      el('connectBridgeBtn').addEventListener('click', connectPhoneBridge);
+      el('disconnectBridgeBtn').addEventListener('click', () => {
+        teardownConnections();
+        el('connectBridgeBtn').classList.remove('hidden');
+        el('disconnectBridgeBtn').classList.add('hidden');
+        el('rxStreamBadge').textContent = 'Disconnected';
+        setStatus('Ready', '');
+      });
+
+      refreshSenderCodesUI();
+    })();
+  </script>
+</body>
+</html>

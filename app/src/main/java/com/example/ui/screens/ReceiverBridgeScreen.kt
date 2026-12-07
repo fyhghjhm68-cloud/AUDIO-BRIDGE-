@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -48,6 +49,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -87,6 +89,10 @@ fun ReceiverBridgeScreen(
     onStopBridge: () -> Unit,
     onToggleLoopbackDemo: () -> Unit,
     onSelectLatencyMode: (LatencyMode) -> Unit,
+    onVolumeChange: (Float) -> Unit,
+    onRoomCredentialsChange: (roomCode: String, pin: String) -> Unit,
+    onVerifyPinClick: () -> Unit,
+    onDismissPinAlert: () -> Unit,
     onOpenDesktopGuide: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -184,6 +190,25 @@ fun ReceiverBridgeScreen(
                                 isActive -> "TARGET BUFFER LATENCY"
                                 else -> "BRIDGE STANDBY"
                             },
+                    )
+                }
+
+                item {
+                    ReceiverRoomPinCard(
+                        roomCode = rx.enteredRoomCode,
+                        securityPin = rx.enteredSecurityPin,
+                        pinAuthStatus = rx.pinAuthStatus,
+                        pinErrorAlert = rx.pinErrorAlert,
+                        onCredentialsChange = onRoomCredentialsChange,
+                        onVerifyPinClick = onVerifyPinClick,
+                    )
+                }
+
+                item {
+                    VolumeControlCard(
+                        volume = rx.volume,
+                        onVolumeChange = onVolumeChange,
+                        accentColor = ElectricCyan,
                     )
                 }
 
@@ -386,5 +411,21 @@ fun ReceiverBridgeScreen(
                 }
             }
         }
+    }
+
+    if (rx.pinErrorAlert != null) {
+        AlertDialog(
+            onDismissRequest = onDismissPinAlert,
+            containerColor = ConsoleSurface,
+            titleContentColor = AlertCoral,
+            textContentColor = InkPrimary,
+            title = { Text("Incorrect Security PIN") },
+            text = { Text(rx.pinErrorAlert) },
+            confirmButton = {
+                TextButton(onClick = onDismissPinAlert) {
+                    Text("OK", color = ElectricCyan)
+                }
+            },
+        )
     }
 }

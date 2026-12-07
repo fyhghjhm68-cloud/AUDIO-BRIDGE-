@@ -25,6 +25,7 @@ data class AudioBridgeUiState(
     val manualPortInput: String = AudioProtocol.DEFAULT_STREAM_PORT.toString(),
     val receiverState: ReceiverBridgeState = ReceiverBridgeState(),
     val senderState: SenderStreamState = SenderStreamState(),
+    val webSyncState: WebSyncServerState = WebSyncServerState(),
 )
 
 class AudioBridgeViewModel(application: Application) : AndroidViewModel(application) {
@@ -34,6 +35,7 @@ class AudioBridgeViewModel(application: Application) : AndroidViewModel(applicat
     private val outputMonitor = locator.outputMonitor
     private val receiverEngine = locator.receiverEngine
     private val senderService = locator.senderService
+    private val webSyncServer = locator.webSyncServer
 
     private val localEndpoints = MutableStateFlow(NetworkUtils.getLocalEndpoints())
     private val manualIpInput = MutableStateFlow("")
@@ -50,6 +52,7 @@ class AudioBridgeViewModel(application: Application) : AndroidViewModel(applicat
             manualPortInput,
             receiverEngine.state,
             senderService.state,
+            webSyncServer.state,
         ) { values ->
             val prefs = values[0] as AudioBridgePreferences
             val route = values[1] as AudioOutputRoute
@@ -62,6 +65,7 @@ class AudioBridgeViewModel(application: Application) : AndroidViewModel(applicat
             val manualPort = values[6] as String
             val rxState = values[7] as ReceiverBridgeState
             val txState = values[8] as SenderStreamState
+            val webState = values[9] as WebSyncServerState
 
             AudioBridgeUiState(
                 latencyMode = prefs.latencyMode,
@@ -73,6 +77,7 @@ class AudioBridgeViewModel(application: Application) : AndroidViewModel(applicat
                 manualPortInput = manualPort,
                 receiverState = rxState,
                 senderState = txState,
+                webSyncState = webState,
             )
         }.stateIn(
             scope = viewModelScope,
@@ -82,6 +87,7 @@ class AudioBridgeViewModel(application: Application) : AndroidViewModel(applicat
 
     init {
         discoveryService.startDiscovery()
+        webSyncServer.start()
         viewModelScope.launch {
             prefsRepo.preferencesFlow.collect { prefs ->
                 receiverEngine.updateLatencyMode(prefs.latencyMode)
@@ -94,11 +100,56 @@ class AudioBridgeViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun setLatencyMode(mode: LatencyMode) {
-        // Immediately update active streaming engines for glitch-free mid-stream switching
         receiverEngine.updateLatencyMode(mode)
         senderService.updateLatencyMode(mode)
         viewModelScope.launch {
             prefsRepo.setLatencyMode(mode)
+        }
+    }
+
+    fun setReceiverVolume(volume: Float) {
+        receiverEngine.setVolume(volume)
+    }
+
+    fun updateReceiverRoomCredentials(roomCode: String, securityPin: String) {
+        receiverEngine.updateRoomCredentials(roomCode, securityPin)
+    }
+
+    fun verifyReceiverRoomPin() {
+        val currentSender = senderService.state.value
+        val host = manualIpInput.value.trim()
+        val port = manualPortInput.value.toIntOrNull()?.coerceIn(1024, 65535)
+            ?: AudioProtocol.DEFAULT_STREAM_PORT
+        receiverEngine.verifyPinWithSender(
+            senderHost = host,
+            senderPort = port,
+            expectedLocalRoom = currentSender.roomCode,
+            expectedLocalPin = currentSender.securityPin,
+        )
+    }
+
+    fun dismissReceiverPinAlert() {
+        receiverEngine.dismissPinAlert()
+    }
+
+    fun regenerateSenderRoomCode() {
+        senderService.regenerateRoomCode()
+    }
+
+    fun regenerateSenderPin() {
+        senderService.regenerateSecurityPin()
+    }
+
+    fun updateSenderPin(pin: String) {
+        senderService.updateSecurityPin(pin)
+    }
+
+    fun toggleWebSyncServer() {
+        if (webSyncServer.state.value.isRunning) {
+            webSyncServer.stop()
+        } else {
+            refreshNetworkEndpoints()
+            webSyncServer.start()
         }
     }
 

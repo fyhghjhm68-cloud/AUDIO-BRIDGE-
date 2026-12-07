@@ -93,4 +93,48 @@ class AdaptiveJitterBufferTest {
             stats.targetDelayMs >= LatencyMode.GAMING_VIDEO_LOW_LATENCY.baseTargetMs,
         )
     }
+
+    @Test
+    fun `room code and security pin validation and auth packet round-trip`() {
+        val room = RoomSecurityHelper.generateFourDigitCode()
+        val pin = RoomSecurityHelper.generateFourDigitCode()
+        assertTrue(RoomSecurityHelper.isValidFourDigitCode(room))
+        assertTrue(RoomSecurityHelper.isValidFourDigitCode(pin))
+        assertTrue(RoomSecurityHelper.constantTimeEquals(pin, pin))
+        assertTrue(!RoomSecurityHelper.constantTimeEquals("1234", "9999"))
+
+        val authReq = AudioProtocol.encodeAuthRequest(sequence = 7, roomCode = room, securityPin = pin)
+        val decodedReq = AudioProtocol.decodePacket(authReq, authReq.size, fallbackSequence = 1)
+        assertNotNull(decodedReq)
+        assertEquals(AudioProtocol.FLAG_AUTH_REQUEST, decodedReq!!.flags)
+        assertEquals("$room|$pin", String(decodedReq.pcmPayload, Charsets.UTF_8))
+
+        val authErr = AudioProtocol.encodeAuthResponse(sequence = 7, accepted = false, message = "Incorrect Security PIN")
+        val decodedErr = AudioProtocol.decodePacket(authErr, authErr.size, fallbackSequence = 1)
+        assertNotNull(decodedErr)
+        assertEquals(AudioProtocol.FLAG_AUTH_RESPONSE, decodedErr!!.flags)
+        assertEquals("ERR|Incorrect Security PIN", String(decodedErr.pcmPayload, Charsets.UTF_8))
+    }
+
+    @Test
+    fun `receiver blocks stream and alerts when local pin verification fails`() {
+        val engine = ReceiverBridgeEngine()
+        engine.updateRoomCredentials("4829", "0000")
+        engine.verifyPinWithSender(
+            senderHost = "",
+            expectedLocalRoom = "4829",
+            expectedLocalPin = "7314",
+        )
+        assertEquals(PinAuthStatus.REJECTED_INCORRECT_PIN, engine.state.value.pinAuthStatus)
+        assertEquals("Incorrect Security PIN", engine.state.value.pinErrorAlert)
+
+        engine.updateRoomCredentials("4829", "7314")
+        engine.verifyPinWithSender(
+            senderHost = "",
+            expectedLocalRoom = "4829",
+            expectedLocalPin = "7314",
+        )
+        assertEquals(PinAuthStatus.VERIFIED, engine.state.value.pinAuthStatus)
+        assertNull(engine.state.value.pinErrorAlert)
+    }
 }

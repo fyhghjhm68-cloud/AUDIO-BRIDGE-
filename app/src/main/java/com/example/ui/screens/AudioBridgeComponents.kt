@@ -27,16 +27,20 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.BluetoothAudio
 import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Lan
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Speaker
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.WifiTethering
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -49,6 +53,8 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -67,6 +73,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
@@ -75,8 +82,10 @@ import com.example.audio.DeviceRole
 import com.example.audio.DiscoveredDevice
 import com.example.audio.JitterBufferStats
 import com.example.audio.LatencyMode
+import com.example.audio.PinAuthStatus
 import com.example.audio.RouteType
 import com.example.ui.theme.AlertCoral
+import com.example.ui.theme.AlertCoralContainer
 import com.example.ui.theme.ConsoleOutline
 import com.example.ui.theme.ConsoleSurface
 import com.example.ui.theme.ConsoleSurfaceElevated
@@ -86,11 +95,14 @@ import com.example.ui.theme.ElectricCyanContainer
 import com.example.ui.theme.InkMuted
 import com.example.ui.theme.InkPrimary
 import com.example.ui.theme.InkSecondary
+import com.example.ui.theme.OnElectricCyan
+import com.example.ui.theme.OnWarmAmber
 import com.example.ui.theme.SignalEmerald
 import com.example.ui.theme.SignalEmeraldContainer
 import com.example.ui.theme.WarmAmber
 import com.example.ui.theme.WarmAmberContainer
 import java.util.Locale
+import kotlin.math.roundToInt
 
 @Composable
 fun AudioOutputRouteBanner(
@@ -796,3 +808,387 @@ fun ManualIpConnectCard(
         }
     }
 }
+
+@Composable
+fun VolumeControlCard(
+    volume: Float,
+    onVolumeChange: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+    accentColor: Color = ElectricCyan,
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth().testTag("volume_control_card"),
+        shape = RoundedCornerShape(18.dp),
+        color = ConsoleSurface,
+        border = BorderStroke(1.dp, ConsoleOutline),
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.VolumeUp,
+                        contentDescription = "Output volume",
+                        tint = accentColor,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "BRIDGE OUTPUT VOLUME",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = InkSecondary,
+                    )
+                }
+                Text(
+                    text = "${(volume * 100f).roundToInt()}%",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = accentColor,
+                )
+            }
+            Slider(
+                value = volume,
+                onValueChange = onVolumeChange,
+                valueRange = 0f..1f,
+                colors =
+                    SliderDefaults.colors(
+                        thumbColor = accentColor,
+                        activeTrackColor = accentColor,
+                        inactiveTrackColor = ConsoleSurfaceHigh,
+                    ),
+                modifier = Modifier.fillMaxWidth().testTag("volume_slider"),
+            )
+        }
+    }
+}
+
+@Composable
+fun SenderRoomPinCard(
+    roomCode: String,
+    securityPin: String,
+    authorizedCount: Int,
+    lastAuthAlert: String?,
+    onRegenerateRoom: () -> Unit,
+    onRegeneratePin: () -> Unit,
+    onPinChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Card(
+        modifier = modifier.fillMaxWidth().testTag("sender_room_pin_card"),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = ConsoleSurface),
+        border = BorderStroke(1.dp, WarmAmber.copy(alpha = 0.45f)),
+    ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Filled.Lock,
+                        contentDescription = null,
+                        tint = WarmAmber,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Room Code & Security PIN",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = InkPrimary,
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (authorizedCount > 0) SignalEmeraldContainer else ConsoleSurfaceElevated,
+                ) {
+                    Text(
+                        text = if (authorizedCount > 0) "$authorizedCount Verified" else "PIN Required",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (authorizedCount > 0) SignalEmerald else WarmAmber,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = ConsoleSurfaceElevated,
+                    border = BorderStroke(1.dp, ConsoleOutline),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "ROOM CODE",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = InkSecondary,
+                            )
+                            IconButton(
+                                onClick = onRegenerateRoom,
+                                modifier = Modifier.size(28.dp).testTag("regen_room_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Refresh,
+                                    contentDescription = "New Room Code",
+                                    tint = ElectricCyan,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = roomCode,
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = ElectricCyan,
+                            modifier = Modifier.testTag("sender_room_code_text"),
+                        )
+                    }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = ConsoleSurfaceElevated,
+                    border = BorderStroke(1.dp, ConsoleOutline),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "SECURITY PIN",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = InkSecondary,
+                            )
+                            IconButton(
+                                onClick = onRegeneratePin,
+                                modifier = Modifier.size(28.dp).testTag("regen_pin_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Refresh,
+                                    contentDescription = "Randomize PIN",
+                                    tint = WarmAmber,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                        }
+                        OutlinedTextField(
+                            value = securityPin,
+                            onValueChange = onPinChange,
+                            singleLine = true,
+                            placeholder = { Text("4 digits") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            textStyle =
+                                MaterialTheme.typography.titleLarge.copy(
+                                    color = WarmAmber,
+                                    textAlign = TextAlign.Center,
+                                ),
+                            colors =
+                                OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = WarmAmber,
+                                    unfocusedBorderColor = ConsoleOutline,
+                                ),
+                            modifier = Modifier.fillMaxWidth().testTag("sender_pin_input"),
+                        )
+                    }
+                }
+            }
+
+            if (lastAuthAlert != null) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = AlertCoralContainer,
+                    border = BorderStroke(1.dp, AlertCoral),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = lastAuthAlert,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = AlertCoral,
+                        modifier = Modifier.padding(10.dp),
+                    )
+                }
+            } else {
+                Text(
+                    text = "Share this 4-digit Room Code and editable Security PIN with the Phone Receiver to unlock audio.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = InkSecondary,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun ReceiverRoomPinCard(
+    roomCode: String,
+    securityPin: String,
+    pinAuthStatus: PinAuthStatus,
+    pinErrorAlert: String?,
+    onCredentialsChange: (roomCode: String, pin: String) -> Unit,
+    onVerifyPinClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val statusColor =
+        when (pinAuthStatus) {
+            PinAuthStatus.VERIFIED -> SignalEmerald
+            PinAuthStatus.REJECTED_INCORRECT_PIN -> AlertCoral
+            PinAuthStatus.VERIFYING -> ElectricCyan
+            PinAuthStatus.UNVERIFIED -> InkSecondary
+        }
+
+    Card(
+        modifier = modifier.fillMaxWidth().testTag("receiver_room_pin_card"),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = ConsoleSurface),
+        border = BorderStroke(1.dp, if (pinAuthStatus == PinAuthStatus.VERIFIED) SignalEmerald else ConsoleOutline),
+    ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector =
+                            if (pinAuthStatus == PinAuthStatus.VERIFIED) {
+                                Icons.Filled.VerifiedUser
+                            } else {
+                                Icons.Filled.Lock
+                            },
+                        contentDescription = null,
+                        tint = statusColor,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Room Code & Security PIN",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = InkPrimary,
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = statusColor.copy(alpha = 0.14f),
+                ) {
+                    Text(
+                        text =
+                            when (pinAuthStatus) {
+                                PinAuthStatus.VERIFIED -> "Verified"
+                                PinAuthStatus.REJECTED_INCORRECT_PIN -> "Blocked"
+                                PinAuthStatus.VERIFYING -> "Checking"
+                                PinAuthStatus.UNVERIFIED -> "Locked"
+                            },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = statusColor,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
+                }
+            }
+
+            if (pinErrorAlert != null) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = AlertCoralContainer,
+                    border = BorderStroke(1.dp, AlertCoral),
+                    modifier = Modifier.fillMaxWidth().testTag("incorrect_pin_alert"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Warning,
+                            contentDescription = null,
+                            tint = AlertCoral,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = pinErrorAlert,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = AlertCoral,
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                OutlinedTextField(
+                    value = roomCode,
+                    onValueChange = { onCredentialsChange(it, securityPin) },
+                    label = { Text("4-Digit Room") },
+                    placeholder = { Text("1234") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    textStyle = MaterialTheme.typography.titleLarge.copy(textAlign = TextAlign.Center),
+                    colors =
+                        OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = ElectricCyan,
+                            unfocusedBorderColor = ConsoleOutline,
+                            focusedTextColor = InkPrimary,
+                            unfocusedTextColor = InkPrimary,
+                        ),
+                    modifier = Modifier.weight(1f).testTag("receiver_room_input"),
+                )
+                OutlinedTextField(
+                    value = securityPin,
+                    onValueChange = { onCredentialsChange(roomCode, it) },
+                    label = { Text("4-Digit PIN") },
+                    placeholder = { Text("0000") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    textStyle = MaterialTheme.typography.titleLarge.copy(textAlign = TextAlign.Center),
+                    colors =
+                        OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = ElectricCyan,
+                            unfocusedBorderColor = ConsoleOutline,
+                            focusedTextColor = InkPrimary,
+                            unfocusedTextColor = InkPrimary,
+                        ),
+                    modifier = Modifier.weight(1f).testTag("receiver_pin_input"),
+                )
+            }
+
+            Button(
+                onClick = onVerifyPinClick,
+                colors =
+                    ButtonDefaults.buttonColors(
+                        containerColor = if (pinAuthStatus == PinAuthStatus.VERIFIED) SignalEmerald else ElectricCyan,
+                        contentColor = OnElectricCyan,
+                    ),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("verify_pin_button"),
+            ) {
+                Text(
+                    text =
+                        if (pinAuthStatus == PinAuthStatus.VERIFIED) {
+                            "PIN Verified • Stream Unlocked"
+                        } else {
+                            "Verify PIN & Unlock Stream"
+                        },
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                )
+            }
+        }
+    }
+}
+

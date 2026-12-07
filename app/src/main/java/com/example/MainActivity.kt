@@ -18,12 +18,14 @@ import com.example.ui.screens.DesktopCompanionSheet
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.ReceiverBridgeScreen
 import com.example.ui.screens.SenderScreen
+import com.example.ui.screens.WebSyncScreen
 import com.example.ui.theme.AudioBridgeTheme
 
 object AudioBridgeRoutes {
     const val ROUTE_HOME = "home"
     const val ROUTE_RECEIVER = "receiver_bridge"
     const val ROUTE_SENDER = "sender"
+    const val ROUTE_WEB_SYNC = "web_sync"
 }
 
 class MainActivity : ComponentActivity() {
@@ -50,6 +52,9 @@ class MainActivity : ComponentActivity() {
                             onOpenReceiver = {
                                 navController.navigate(AudioBridgeRoutes.ROUTE_RECEIVER)
                             },
+                            onOpenWebSync = {
+                                navController.navigate(AudioBridgeRoutes.ROUTE_WEB_SYNC)
+                            },
                             onOpenDesktopGuide = { showDesktopGuide = true },
                             onSelectLatencyMode = viewModel::setLatencyMode,
                             onRefreshDevices = viewModel::refreshDiscovery,
@@ -72,6 +77,10 @@ class MainActivity : ComponentActivity() {
                             onStopBridge = viewModel::stopReceiverBridge,
                             onToggleLoopbackDemo = viewModel::toggleLoopbackDemo,
                             onSelectLatencyMode = viewModel::setLatencyMode,
+                            onVolumeChange = viewModel::setReceiverVolume,
+                            onRoomCredentialsChange = viewModel::updateReceiverRoomCredentials,
+                            onVerifyPinClick = viewModel::verifyReceiverRoomPin,
+                            onDismissPinAlert = viewModel::dismissReceiverPinAlert,
                             onOpenDesktopGuide = { showDesktopGuide = true },
                         )
                     }
@@ -82,12 +91,23 @@ class MainActivity : ComponentActivity() {
                             onBack = { navController.popBackStack() },
                             onSelectLatencyMode = viewModel::setLatencyMode,
                             onSelectSourceMode = viewModel::setSenderSourceMode,
+                            onRegenerateRoomCode = viewModel::regenerateSenderRoomCode,
+                            onRegeneratePin = viewModel::regenerateSenderPin,
+                            onUpdatePin = viewModel::updateSenderPin,
                             onManualIpChange = viewModel::updateManualIp,
                             onManualPortChange = viewModel::updateManualPort,
                             onConnectToHost = viewModel::connectAndStreamTo,
                             onStopStream = viewModel::stopSenderStream,
                             onRefreshDevices = viewModel::refreshDiscovery,
                             onOpenDesktopGuide = { showDesktopGuide = true },
+                        )
+                    }
+
+                    composable(AudioBridgeRoutes.ROUTE_WEB_SYNC) {
+                        WebSyncScreen(
+                            uiState = uiState,
+                            onBack = { navController.popBackStack() },
+                            onToggleWebServer = viewModel::toggleWebSyncServer,
                         )
                     }
                 }
