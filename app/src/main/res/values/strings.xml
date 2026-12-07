@@ -1,0 +1,22 @@
+<resources>
+    <string name="app_name">AudioBridge</string>
+    <string name="tagline_subtitle">Wi-Fi • Hotspot • USB Audio Bridge</string>
+    <string name="action_act_as_bridge">Act as Speaker / Bridge</string>
+    <string name="action_act_as_bridge_desc">Receive desktop PCM stream and route to Bluetooth, wired, or phone speakers even when locked</string>
+    <string name="action_send_audio">Send Desktop Audio</string>
+    <string name="action_send_audio_desc">Stream audio over LAN without Bluetooth hardware, or get the PC sender guide</string>
+    <string name="mode_gaming_video">Gaming/Video (Low Latency)</string>
+    <string name="mode_music_stability">Music (Stability Focus)</string>
+    <string name="section_detected_devices">Detected Devices</string>
+    <string name="section_jitter_buffer">Adaptive Jitter Buffer</string>
+    <string name="manual_connect_title">Manual IP Connection</string>
+    <string name="desktop_companion_title">Desktop Host Setup</string>
+    <string name="notification_channel_name">AudioBridge Streaming</string>
+    <string name="notification_channel_desc">Keeps low-latency audio streaming active to your Bluetooth or wired speaker when the screen is locked</string>
+    <string name="notification_action_stop">Disconnect</string>
+    <string name="cd_back">Navigate back</string>
+    <string name="cd_desktop_guide">Desktop connection guide</string>
+    <string name="cd_output_device">Active audio output device</string>
+    <string name="cd_rescan_devices">Scan network for AudioBridge devices</string>
+    <string name="cd_copy_ip">Copy local IP address</string>
+</resources>
